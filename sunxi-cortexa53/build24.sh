@@ -36,6 +36,10 @@ echo "$(date '+%Y-%m-%d %H:%M:%S') - Starting build process..."
 
 # 定义所需安装的包列表 下列插件你都可以自行删减
 PACKAGES=""
+# 移除 sunxi 目标默认自带的 CPU Freq 插件
+# luci-app-cpufreq 来自 ImmortalWrt sunxi 目标的 DEFAULT_PACKAGES（ImageBuilder 的 profiles.json 默认包），
+# 不写进 PACKAGES 也会被强制带入；ImageBuilder 支持在 PACKAGES 中用 "-包名" 从默认包列表中剔除
+PACKAGES="$PACKAGES -luci-app-cpufreq"
 PACKAGES="$PACKAGES curl"
 PACKAGES="$PACKAGES luci-i18n-firewall-zh-cn"
 # 服务——FileBrowser 用户名admin 密码admin
@@ -95,6 +99,27 @@ if echo "$PACKAGES" | grep -q "luci-app-ssr-plus"; then
 else
     echo "⚪️ 未选择 luci-app-ssr-plus"
 fi
+
+# ======== 集成 MaoFan（猫点饭）主题与仪表盘 ========
+# MaoFan 官方 Release 只提供三个架构无关的 _all.ipk 与按架构预编译的静态 maofan-stun 二进制。
+# ImageBuilder 会自动为 packages/ 目录下的本地 ipk 建立索引，无需改 feeds，也无需完整源码编译。
+MAOFAN_VER="1.3.1"
+MAOFAN_REL="r1"
+MAOFAN_BASE="https://github.com/huladabang/luci-theme-maofan/releases/download/v${MAOFAN_VER}"
+mkdir -p /home/build/immortalwrt/packages /home/build/immortalwrt/files/usr/libexec
+for pkg in "maofan-data_${MAOFAN_VER}-${MAOFAN_REL}_all.ipk" \
+           "luci-app-maofan_${MAOFAN_VER}-${MAOFAN_REL}_all.ipk" \
+           "luci-theme-maofan_${MAOFAN_VER}-${MAOFAN_REL}_all.ipk"; do
+  wget -qO "/home/build/immortalwrt/packages/${pkg}" "${MAOFAN_BASE}/${pkg}" || { echo "❌ 下载 ${pkg} 失败"; exit 1; }
+done
+# H5（Cortex-A53 / aarch64）对应的静态 STUN 探测工具，缺失时 NAT 探测不可用
+wget -qO /home/build/immortalwrt/files/usr/libexec/maofan-stun "${MAOFAN_BASE}/maofan-stun-linux-arm64" || { echo "❌ 下载 maofan-stun 失败"; exit 1; }
+chmod 0755 /home/build/immortalwrt/files/usr/libexec/maofan-stun
+# 可选：下载后校验 SHA256（取消注释即可启用）
+# wget -qO /tmp/maofan-SHA256SUMS.txt "${MAOFAN_BASE}/SHA256SUMS.txt"
+# (cd /home/build/immortalwrt/packages && grep -E '_(all\.ipk)$' /tmp/maofan-SHA256SUMS.txt | sha256sum -c -) || exit 1
+# maofan-data 的运行依赖（ucode / ucode-mod-fs / ucode-mod-ubus / ucode-mod-uci / rpcd）由 opkg 自动解析
+PACKAGES="$PACKAGES maofan-data luci-app-maofan luci-theme-maofan"
 
 # 构建镜像
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Building image with the following packages:"
